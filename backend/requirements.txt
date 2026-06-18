@@ -1,0 +1,16 @@
+fastapi
+uvicorn[standard]
+python-dotenv
+supabase
+langchain
+langgraph
+langchain-groq
+langchain-google-genai
+langchain-openai
+langchain-tavily
+langchain-mcp-adapters
+langchain-community
+pydantic
+httpx
+python-multipart
+geopy
