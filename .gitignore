@@ -216,3 +216,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# MileMind raw data (large synthetic load files; not tracked)
+data/raw/
