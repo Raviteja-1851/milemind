@@ -1,11 +1,11 @@
-fastapi
+fastapi>=0.116.0
+starlette>=0.49.1
 uvicorn[standard]
 python-dotenv
 supabase
 langchain
+langchain-core
 langgraph
-langchain-groq
-langchain-google-genai
 langchain-openai
 langchain-tavily
 langchain-mcp-adapters
@@ -14,3 +14,5 @@ pydantic
 httpx
 python-multipart
 geopy
+pdfplumber
+apscheduler
