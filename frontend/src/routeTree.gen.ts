@@ -17,6 +17,7 @@ import { Route as FindLoadRouteImport } from './routes/find-load'
 import { Route as DriversRouteImport } from './routes/drivers'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as DriversIndexRouteImport } from './routes/drivers.index'
 import { Route as DriversIdRouteImport } from './routes/drivers.$id'
 
 const SettingsRoute = SettingsRouteImport.update({
@@ -59,6 +60,11 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DriversIndexRoute = DriversIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => DriversRoute,
+} as any)
 const DriversIdRoute = DriversIdRouteImport.update({
   id: '/$id',
   path: '/$id',
@@ -75,17 +81,18 @@ export interface FileRoutesByFullPath {
   '/revenue': typeof RevenueRoute
   '/settings': typeof SettingsRoute
   '/drivers/$id': typeof DriversIdRoute
+  '/drivers/': typeof DriversIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/dashboard': typeof DashboardRoute
-  '/drivers': typeof DriversRouteWithChildren
   '/find-load': typeof FindLoadRoute
   '/markets': typeof MarketsRoute
   '/notifications': typeof NotificationsRoute
   '/revenue': typeof RevenueRoute
   '/settings': typeof SettingsRoute
   '/drivers/$id': typeof DriversIdRoute
+  '/drivers': typeof DriversIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -98,6 +105,7 @@ export interface FileRoutesById {
   '/revenue': typeof RevenueRoute
   '/settings': typeof SettingsRoute
   '/drivers/$id': typeof DriversIdRoute
+  '/drivers/': typeof DriversIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -111,17 +119,18 @@ export interface FileRouteTypes {
     | '/revenue'
     | '/settings'
     | '/drivers/$id'
+    | '/drivers/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/dashboard'
-    | '/drivers'
     | '/find-load'
     | '/markets'
     | '/notifications'
     | '/revenue'
     | '/settings'
     | '/drivers/$id'
+    | '/drivers'
   id:
     | '__root__'
     | '/'
@@ -133,6 +142,7 @@ export interface FileRouteTypes {
     | '/revenue'
     | '/settings'
     | '/drivers/$id'
+    | '/drivers/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -204,6 +214,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/drivers/': {
+      id: '/drivers/'
+      path: '/'
+      fullPath: '/drivers/'
+      preLoaderRoute: typeof DriversIndexRouteImport
+      parentRoute: typeof DriversRoute
+    }
     '/drivers/$id': {
       id: '/drivers/$id'
       path: '/$id'
@@ -216,10 +233,12 @@ declare module '@tanstack/react-router' {
 
 interface DriversRouteChildren {
   DriversIdRoute: typeof DriversIdRoute
+  DriversIndexRoute: typeof DriversIndexRoute
 }
 
 const DriversRouteChildren: DriversRouteChildren = {
   DriversIdRoute: DriversIdRoute,
+  DriversIndexRoute: DriversIndexRoute,
 }
 
 const DriversRouteWithChildren =
