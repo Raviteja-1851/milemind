@@ -166,35 +166,51 @@ function fullCity(city?: string, state?: string): string {
   return s ? `${c}, ${s}` : c;
 }
 
+function resolvePickupAt(l: Record<string, unknown>): string {
+  const v = l.pickup_from ?? l.pickup_to;
+  return v ? String(v) : new Date().toISOString();
+}
+
+/** Prefer delivery window end; fall back to delivery_from (format-3 loads omit delivery_to). */
+function resolveDeliverBy(l: Record<string, unknown>): string {
+  const v = l.delivery_to ?? l.delivery_from ?? l.pickup_to ?? l.pickup_from;
+  return v ? String(v) : new Date().toISOString();
+}
+
+function resolveTrueNetProfit(l: any): number {
+  const returnPenalty = Number(l.return_deadhead_penalty ?? 0);
+  const preliminaryNet = Number(l.net_profit ?? 0);
+  // Calculator net_profit excludes return penalty; true net = prelim − penalty.
+  if (preliminaryNet !== 0) {
+    return preliminaryNet - returnPenalty;
+  }
+  return Number(l.true_net_profit ?? 0);
+}
+
 // Map a backend ranked load → frontend Load (the shape RankedLoadCard reads).
 function mapRankedLoad(l: any): Load {
-  console.log("[load raw]", {
-    id: l.load_id,
-    gross: l.rate,
-    true_net: l.true_net_profit,
-    net: l.net_profit,
-    score: l.ranked_score,
-    health: l.market_health,
-    miles: l.miles,
-    deadhead: l.deadhead_miles,
-    fuel: l.deadhead_fuel,
-    driver: l.driver_pay,
-    breakdown: l.market_breakdown,
-  });
   const miles = Number(l.miles ?? l.loaded_miles ?? 0);
   const rate = Number(l.rate ?? 0);
   const marketScore = Number(l.market_health ?? 0);
+  const profit = resolveTrueNetProfit(l);
+  console.log("[NET PROFIT DEBUG]", {
+    load_id: l.load_id,
+    true_net_profit: l.true_net_profit,
+    net_profit: l.net_profit,
+    return_penalty: l.return_deadhead_penalty,
+    mapped_profit: profit,
+  });
   return {
     id: String(l.load_id ?? l.id ?? ""),
     origin: fullCity(l.origin_city, l.origin_state),
     destination: fullCity(l.destination_city, l.destination_state),
-    pickupAt: l.pickup_from ?? new Date().toISOString(),
-    deliverBy: l.delivery_to ?? l.pickup_to ?? new Date().toISOString(),
+    pickupAt: resolvePickupAt(l),
+    deliverBy: resolveDeliverBy(l),
     miles,
     deadheadMiles: Number(l.deadhead_miles ?? 0),
     rate,
     rpm: miles ? rate / miles : 0,
-    profit: Number(l.true_net_profit ?? l.net_profit ?? 0),
+    profit,
     profitScore: Number(l.ranked_score ?? l.market_score ?? 0),
     marketScore,
     marketGrade: gradeFromMarketScore(marketScore),
@@ -318,12 +334,13 @@ export const httpApi: ApiClient = {
           const miles = Number(l.miles ?? joined.miles ?? 0);
           const rate = Number(l.gross_rate ?? l.rate ?? 0);
           const rpm = Number(l.rate_per_mile ?? joined.rate_per_mile ?? (miles ? rate / miles : 0));
+          const dateFields = { ...joined, ...l };
           return {
             id: String(l.load_id ?? l.id ?? ""),
             origin: [originCity, originState].filter(Boolean).join(", "),
             destination: [destCity, destState].filter(Boolean).join(", "),
-            pickupAt: l.pickup_from ?? l.assigned_at ?? new Date().toISOString(),
-            deliverBy: l.pickup_to ?? l.delivery_by ?? new Date().toISOString(),
+            pickupAt: resolvePickupAt(dateFields),
+            deliverBy: resolveDeliverBy(dateFields),
             miles,
             deadheadMiles: Number(l.deadhead_miles ?? 0),
             rate,

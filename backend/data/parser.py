@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -165,6 +166,41 @@ def _split_commodity_weight(raw: str) -> tuple[str | None, int | None]:
   return commodity.strip(), weight
 
 
+def _parse_dt(value: str | None) -> datetime | None:
+  if not value:
+    return None
+  try:
+    return datetime.fromisoformat(str(value).replace(" ", "T"))
+  except ValueError:
+    return None
+
+
+def _max_delivery_gap_days(miles: int | None) -> float:
+  if not miles or miles < 500:
+    return 5.0
+  if miles < 1000:
+    return 7.0
+  return 10.0
+
+
+def _normalize_datetime_windows(load: dict[str, Any]) -> None:
+  """Format 3 only sets pickup/delivery _from; mirror to _to when missing."""
+  if load.get("pickup_from") and not load.get("pickup_to"):
+    load["pickup_to"] = load["pickup_from"]
+  if load.get("delivery_from") and not load.get("delivery_to"):
+    load["delivery_to"] = load["delivery_from"]
+
+
+def _delivery_window_realistic(load: dict[str, Any]) -> bool:
+  pickup = _parse_dt(load.get("pickup_from"))
+  delivery = _parse_dt(load.get("delivery_to") or load.get("delivery_from"))
+  if not pickup or not delivery:
+    return True
+  gap_days = (delivery - pickup).total_seconds() / 86400
+  miles = int(load.get("miles") or 0)
+  return gap_days <= _max_delivery_gap_days(miles)
+
+
 def _finalize_load(load: dict[str, Any]) -> dict[str, Any]:
   load["equipment"] = _normalize_equipment(load.get("equipment"))
   load["weight_lbs"] = _to_int(load.get("weight_lbs"))
@@ -179,6 +215,7 @@ def _finalize_load(load: dict[str, Any]) -> dict[str, Any]:
     load["dest_lat"] = _to_float(load["dest_lat"])
   if load.get("dest_lon") is not None:
     load["dest_lon"] = _to_float(load["dest_lon"])
+  _normalize_datetime_windows(load)
   return load
 
 
@@ -400,6 +437,16 @@ def parse_file(path: str | Path) -> tuple[list[dict[str, Any]], int]:
       continue
     parsed = parse_block(block)
     if parsed is None:
+      skipped += 1
+      continue
+    if not _delivery_window_realistic(parsed):
+      logger.warning(
+        "Skipping %s: delivery window unrealistic (pickup=%s delivery=%s miles=%s)",
+        parsed.get("id"),
+        parsed.get("pickup_from"),
+        parsed.get("delivery_to") or parsed.get("delivery_from"),
+        parsed.get("miles"),
+      )
       skipped += 1
       continue
     loads.append(parsed)

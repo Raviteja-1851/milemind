@@ -12,7 +12,11 @@ from typing import Any
 from langchain_core.tools import tool
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "data"))
-from parser import get_supabase_client
+from parser import (
+  _delivery_window_realistic,
+  _normalize_datetime_windows,
+  get_supabase_client,
+)
 
 DEADHEAD_RADIUS_MI = 200.0
 MILES_PER_HOUR = 55.0
@@ -99,6 +103,10 @@ def _find_nearby_loads_sync(
 
   qualified: list[dict[str, Any]] = []
   for load in candidates:
+    _normalize_datetime_windows(load)
+    if not _delivery_window_realistic(load):
+      continue
+
     origin_lat = load.get("origin_lat")
     origin_lon = load.get("origin_lon")
     loaded_miles = load.get("miles")

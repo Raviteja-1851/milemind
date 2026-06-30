@@ -830,11 +830,8 @@ function NotificationSuccessPanel({
   const [originCity, originState] = splitCityState(load.origin);
   const [destCity, destState] = splitCityState(load.destination);
 
-  // recompute net profit using same ATRI factors as the card
-  const totalCost =
-    load.miles * (0.659 + 0.779 + 0.207 + 0.099 + 0.071) +
-    load.deadheadMiles * (0.659 + 0.207);
-  const netProfit = load.rate - totalCost;
+  // Same true_net_profit the ranked card showed when Assign was clicked — do not recalculate.
+  const netProfit = load.profit;
 
   const fmtDT = (iso: string | number) =>
     new Date(iso).toLocaleString(undefined, {

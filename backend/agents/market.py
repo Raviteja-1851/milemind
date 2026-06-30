@@ -144,19 +144,40 @@ def _enrich_ranked_loads(
   """Merge full calculator cost fields into agent-ranked loads (LLM may pass a subset)."""
   by_id = {_load_id(row): row for row in cost_breakdowns if _load_id(row)}
 
+  # rank_loads may receive incomplete breakdowns (net_profit=0); never let that
+  # overwrite the authoritative calculator row.
+  market_only = (
+    "market_health",
+    "market_breakdown",
+    "return_deadhead_penalty",
+    "ranked_score",
+    "destination_city",
+    "destination_state",
+  )
+
   enriched: list[dict[str, Any]] = []
   for load in ranked_loads:
     full = by_id.get(_load_id(load), {})
-    merged = {
-      **full,
-      **load,
-      "destination_city": load.get("destination_city") or full.get("destination_city"),
-      "destination_state": load.get("destination_state") or full.get("destination_state"),
-    }
+    merged = {**full}
+    for key in market_only:
+      if key in load:
+        merged[key] = load[key]
+    merged["destination_city"] = load.get("destination_city") or full.get("destination_city")
+    merged["destination_state"] = load.get("destination_state") or full.get("destination_state")
     loaded = merged.get("loaded_miles") or merged.get("miles")
     if loaded is not None:
       merged.setdefault("loaded_miles", loaded)
       merged.setdefault("miles", loaded)
+    prelim = float(merged.get("net_profit") or 0.0)
+    penalty = float(merged.get("return_deadhead_penalty") or 0.0)
+    merged["true_net_profit"] = round(prelim - penalty, 2)
+    health = merged.get("market_health")
+    if health is not None:
+      merged["ranked_score"] = round(
+        (merged["true_net_profit"] * 0.6)
+        + ((float(health) / 100.0) * merged["true_net_profit"] * 0.4),
+        2,
+      )
     enriched.append(merged)
   return enriched
 

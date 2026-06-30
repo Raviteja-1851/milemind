@@ -249,6 +249,10 @@ def _flatten_active_load(row: dict[str, Any]) -> dict[str, Any]:
     "destination_state": dest_state,
     "equipment": load.get("equipment") or driver.get("equipment_type") or "Dry Van",
     "rate_per_mile": rpm,
+    "pickup_from": load.get("pickup_from"),
+    "pickup_to": load.get("pickup_to"),
+    "delivery_from": load.get("delivery_from"),
+    "delivery_to": load.get("delivery_to"),
     "driver_name": driver.get("name"),
     "drivers": driver,
     "loads": load,
@@ -260,7 +264,7 @@ def _fetch_active_loads(client: Any) -> list[dict[str, Any]]:
     client.table("assigned_loads")
     .select(
       "id, load_id, driver_id, status, gross_rate, net_profit, deadhead_miles, assigned_at, "
-      "loads(miles, origin_city, origin_state, destination_city, destination_state, equipment, rate_per_mile), "
+      "loads(miles, origin_city, origin_state, destination_city, destination_state, equipment, rate_per_mile, pickup_from, pickup_to, delivery_from, delivery_to), "
       "drivers(name, phone, equipment_type)"
     )
     .eq("status", "assigned")
