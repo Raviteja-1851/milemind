@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 
 from backend.agents.supervisor import build_initial_state, create_graph, graph
 from backend.models.state import MileMindState
+from backend.tools.market_score import _get_state_grades_sync, _get_top_10_markets_sync
 
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
@@ -115,7 +116,18 @@ async def ensure_seeded() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+  global _latest_top_markets, _latest_state_grades
   await ensure_seeded()
+  try:
+    _latest_top_markets = await asyncio.to_thread(_get_top_10_markets_sync)
+    _latest_state_grades = await asyncio.to_thread(_get_state_grades_sync)
+    app.state.top_markets = _latest_top_markets
+    app.state.state_grades = _latest_state_grades
+  except Exception:
+    app.state.top_markets = []
+    app.state.state_grades = []
+    _latest_top_markets = []
+    _latest_state_grades = []
   yield
 
 
@@ -133,6 +145,7 @@ _geolocator = Nominatim(user_agent="milemind-fleet-dispatch")
 _geocode = RateLimiter(_geolocator.geocode, min_delay_seconds=1.0)
 
 _latest_top_markets: list[dict[str, Any]] = []
+_latest_state_grades: list[dict[str, Any]] = []
 
 
 @dataclass
@@ -199,9 +212,68 @@ def _load_matches_id(load: dict[str, Any], load_id: str) -> bool:
   return str(load.get("id") or load.get("load_id") or "") == load_id
 
 
+def _nested_row(value: Any) -> dict[str, Any]:
+  if isinstance(value, list):
+    return value[0] if value else {}
+  return value if isinstance(value, dict) else {}
+
+
+def _flatten_active_load(row: dict[str, Any]) -> dict[str, Any]:
+  """Merge assigned_loads row with joined loads + drivers fields."""
+  load = _nested_row(row.get("loads"))
+  driver = _nested_row(row.get("drivers"))
+  gross = float(row.get("gross_rate") or 0)
+  miles = float(load.get("miles") or 0)
+  rpm = float(load.get("rate_per_mile") or 0)
+  if not rpm and miles > 0 and gross > 0:
+    rpm = round(gross / miles, 2)
+
+  origin_city = load.get("origin_city") or ""
+  origin_state = load.get("origin_state") or ""
+  dest_city = load.get("destination_city") or ""
+  dest_state = load.get("destination_state") or ""
+
+  return {
+    "id": row.get("id"),
+    "load_id": row.get("load_id"),
+    "driver_id": row.get("driver_id"),
+    "status": row.get("status"),
+    "gross_rate": gross,
+    "net_profit": row.get("net_profit"),
+    "deadhead_miles": row.get("deadhead_miles"),
+    "assigned_at": row.get("assigned_at"),
+    "miles": miles,
+    "origin_city": origin_city,
+    "origin_state": origin_state,
+    "destination_city": dest_city,
+    "destination_state": dest_state,
+    "equipment": load.get("equipment") or driver.get("equipment_type") or "Dry Van",
+    "rate_per_mile": rpm,
+    "driver_name": driver.get("name"),
+    "drivers": driver,
+    "loads": load,
+  }
+
+
+def _fetch_active_loads(client: Any) -> list[dict[str, Any]]:
+  rows = (
+    client.table("assigned_loads")
+    .select(
+      "id, load_id, driver_id, status, gross_rate, net_profit, deadhead_miles, assigned_at, "
+      "loads(miles, origin_city, origin_state, destination_city, destination_state, equipment, rate_per_mile), "
+      "drivers(name, phone, equipment_type)"
+    )
+    .eq("status", "assigned")
+    .execute()
+    .data
+    or []
+  )
+  return [_flatten_active_load(row) for row in rows]
+
+
 async def _run_pipeline_until_gate(thread_id: str, initial_state: MileMindState) -> None:
   """Run discovery → calculator → market; stream events until human gate."""
-  global _latest_top_markets
+  global _latest_top_markets, _latest_state_grades
   session = runs[thread_id]
 
   try:
@@ -211,6 +283,10 @@ async def _run_pipeline_until_gate(thread_id: str, initial_state: MileMindState)
     ranked_loads = values.get("ranked_loads") or []
     top_markets = values.get("top_markets") or []
     _latest_top_markets = top_markets
+    try:
+      _latest_state_grades = await asyncio.to_thread(_get_state_grades_sync)
+    except Exception:
+      pass
 
     await session.queue.put(
       {
@@ -403,18 +479,16 @@ async def get_top_markets() -> dict[str, Any]:
   return {"markets": _latest_top_markets}
 
 
+@app.get("/api/markets/state-grades")
+async def get_state_grades() -> dict[str, Any]:
+  return {"states": _latest_state_grades}
+
+
 @app.get("/api/fleet/dashboard")
 async def fleet_dashboard() -> dict[str, Any]:
   client = get_supabase_client()
   drivers = client.table("drivers").select("*").execute().data or []
-  active_loads = (
-    client.table("assigned_loads")
-    .select("*, drivers(name, phone), loads(origin_city, destination_city)")
-    .eq("status", "assigned")
-    .execute()
-    .data
-    or []
-  )
+  active_loads = _fetch_active_loads(client)
   notifications = (
     client.table("notifications")
     .select("*")
@@ -524,15 +598,7 @@ async def patch_driver(driver_id: str, body: DriverPatch) -> dict[str, Any]:
 @app.get("/api/fleet/loads/active")
 async def active_loads() -> dict[str, Any]:
   client = get_supabase_client()
-  loads = (
-    client.table("assigned_loads")
-    .select("*, drivers(name, phone, equipment_type)")
-    .eq("status", "assigned")
-    .execute()
-    .data
-    or []
-  )
-  return {"loads": loads}
+  return {"loads": _fetch_active_loads(client)}
 
 
 @app.get("/api/fleet/loads/history")

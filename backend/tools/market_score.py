@@ -223,6 +223,64 @@ def _get_top_10_markets_sync() -> list[dict[str, Any]]:
   return _score_markets(markets)[:TOP_MARKET_LIMIT]
 
 
+# States rendered on the frontend UsGradeMap tile grid.
+MAP_STATE_ABBRS: frozenset[str] = frozenset(
+  {
+    "AK", "AL", "AR", "AZ", "CA", "CO", "DC", "DE", "FL", "GA", "HI", "IA", "ID",
+    "IL", "IN", "KS", "KY", "LA", "MA", "MD", "ME", "MI", "MN", "MO", "MS", "MT",
+    "NC", "ND", "NE", "NH", "NJ", "NM", "NV", "NY", "OH", "OK", "OR", "PA", "RI",
+    "SC", "SD", "TN", "TX", "UT", "VA", "VT", "WA", "WI", "WV", "WY",
+  }
+)
+
+
+def _aggregate_state_market_stats() -> list[dict[str, Any]]:
+  """Roll up city-level load stats to one row per state on the map."""
+  city_markets = _aggregate_market_stats()
+  top_city: dict[str, tuple[str, int]] = {}
+  for market in city_markets:
+    state = market["state"]
+    outbound = market["outbound_count"]
+    if state not in top_city or outbound > top_city[state][1]:
+      top_city[state] = (market["city"], outbound)
+
+  outbound: dict[str, int] = defaultdict(int)
+  inbound: dict[str, int] = defaultdict(int)
+  rpm_totals: dict[str, float] = defaultdict(float)
+  rpm_counts: dict[str, int] = defaultdict(int)
+
+  for market in city_markets:
+    state = market["state"]
+    outbound[state] += market["outbound_count"]
+    inbound[state] += market["inbound_count"]
+    if market["avg_rpm"] > 0 and market["outbound_count"] > 0:
+      rpm_totals[state] += market["avg_rpm"] * market["outbound_count"]
+      rpm_counts[state] += market["outbound_count"]
+
+  states: list[dict[str, Any]] = []
+  for state in sorted(MAP_STATE_ABBRS):
+    ob = outbound.get(state, 0)
+    ib = inbound.get(state, 0)
+    avg_rpm = rpm_totals[state] / rpm_counts[state] if rpm_counts.get(state) else 0.0
+    city = top_city.get(state, (state, 0))[0]
+    states.append(
+      {
+        "state": state,
+        "city": city,
+        "outbound_count": ob,
+        "inbound_count": ib,
+        "avg_rpm": round(avg_rpm, 2),
+        "lane_balance": round(_calculate_lane_balance_impl(ib, ob), 4),
+      }
+    )
+  return states
+
+
+def _get_state_grades_sync() -> list[dict[str, Any]]:
+  """Letter grade for every state on the map (from loads table aggregates)."""
+  return _score_markets(_aggregate_state_market_stats())
+
+
 @tool
 async def get_top_10_markets() -> list[dict[str, Any]]:
   """
@@ -239,6 +297,18 @@ async def get_top_10_markets() -> list[dict[str, Any]]:
 
 def _ranked_score(net_profit: float, market_health: float) -> float:
   return (net_profit * 0.6) + ((market_health / 100.0) * net_profit * 0.4)
+
+
+def _normalize_cost_breakdown(breakdown: dict[str, Any]) -> dict[str, Any]:
+  """Ensure loaded_miles and miles are both present for downstream consumers."""
+  full = dict(breakdown)
+  loaded = full.get("loaded_miles")
+  miles = full.get("miles")
+  if loaded is not None and miles is None:
+    full["miles"] = loaded
+  elif miles is not None and loaded is None:
+    full["loaded_miles"] = miles
+  return full
 
 
 async def _rank_loads_impl(
@@ -272,9 +342,10 @@ async def _rank_loads_impl(
     true_net = preliminary_net - return_penalty
     score = _ranked_score(true_net, market_health)
 
+    full_cost = _normalize_cost_breakdown(breakdown)
     ranked.append(
       {
-        **breakdown,
+        **full_cost,
         "destination_city": city,
         "destination_state": state,
         "market_health": market_health,

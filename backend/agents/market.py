@@ -133,6 +133,34 @@ def extract_market_scores_from_agent(messages: list[Any]) -> dict[str, Any]:
   return scores
 
 
+def _load_id(row: dict[str, Any]) -> str:
+  return str(row.get("load_id") or row.get("id") or "")
+
+
+def _enrich_ranked_loads(
+  ranked_loads: list[dict[str, Any]],
+  cost_breakdowns: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+  """Merge full calculator cost fields into agent-ranked loads (LLM may pass a subset)."""
+  by_id = {_load_id(row): row for row in cost_breakdowns if _load_id(row)}
+
+  enriched: list[dict[str, Any]] = []
+  for load in ranked_loads:
+    full = by_id.get(_load_id(load), {})
+    merged = {
+      **full,
+      **load,
+      "destination_city": load.get("destination_city") or full.get("destination_city"),
+      "destination_state": load.get("destination_state") or full.get("destination_state"),
+    }
+    loaded = merged.get("loaded_miles") or merged.get("miles")
+    if loaded is not None:
+      merged.setdefault("loaded_miles", loaded)
+      merged.setdefault("miles", loaded)
+    enriched.append(merged)
+  return enriched
+
+
 def extract_ranked_loads_from_agent(messages: list[Any]) -> list[dict[str, Any]]:
   """Extract the final rank_loads ToolMessage result."""
   ranked: list[dict[str, Any]] = []
@@ -289,21 +317,7 @@ async def run_market(
     dest_lines = "\n".join(
       f"  - {dest['city']}, {dest['state']}" for dest in destinations
     )
-    loads_json = json.dumps(
-      [
-        {
-          "load_id": row.get("load_id") or row.get("id"),
-          "destination_city": row.get("destination_city"),
-          "destination_state": row.get("destination_state"),
-          "origin_city": row.get("origin_city"),
-          "origin_state": row.get("origin_state"),
-          "net_profit": row.get("net_profit"),
-          "rate": row.get("rate"),
-        }
-        for row in cost_breakdowns
-      ],
-      indent=2,
-    )
+    loads_json = json.dumps(cost_breakdowns, indent=2, default=str)
 
     task = HumanMessage(
       content=(
@@ -382,6 +396,7 @@ async def run_market(
     )
 
     ranked_loads = extract_ranked_loads_from_agent(messages)
+    ranked_loads = _enrich_ranked_loads(ranked_loads, cost_breakdowns)
     if not ranked_loads:
       raise MarketAgentError(
         "Market agent did not return ranked loads from rank_loads. "

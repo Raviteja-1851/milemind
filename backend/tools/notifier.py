@@ -447,6 +447,42 @@ def _record_assigned_load_sync(
     row["diesel_price_at_assignment"] = diesel_price
 
   client.table("assigned_loads").insert(row).execute()
+
+  miles = 0.0
+  load_gross = float(gross_rate or 0)
+  load_rows = (
+    client.table("loads")
+    .select("miles, rate")
+    .eq("id", load_id)
+    .limit(1)
+    .execute()
+    .data
+    or []
+  )
+  if load_rows:
+    miles = float(load_rows[0].get("miles") or 0)
+    if not load_gross:
+      load_gross = float(load_rows[0].get("rate") or 0)
+
+  driver_rows = (
+    client.table("drivers")
+    .select("total_miles_ytd, total_revenue_ytd, total_loads_ytd")
+    .eq("id", driver_id)
+    .limit(1)
+    .execute()
+    .data
+    or []
+  )
+  if driver_rows:
+    current = driver_rows[0]
+    client.table("drivers").update(
+      {
+        "total_miles_ytd": float(current.get("total_miles_ytd") or 0) + miles,
+        "total_revenue_ytd": float(current.get("total_revenue_ytd") or 0) + load_gross,
+        "total_loads_ytd": int(current.get("total_loads_ytd") or 0) + 1,
+      }
+    ).eq("id", driver_id).execute()
+
   return {"status": "recorded", **row}
 
 
