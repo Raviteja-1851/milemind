@@ -27,8 +27,9 @@ A $1,550 load that drops the driver in Greenville, SC can look great on paper an
 
 ## Live Demo
 
-- **Video:** *[Demo walkthrough — link TBD]*
-- **Repository:** [github.com/Raviteja-1851/milemind](https://github.com/Raviteja-1851/milemind)
+[▶ Watch MileMind Demo on YouTube](https://youtu.be/8Zvi168cHDA)
+
+Repository: [github.com/Raviteja-1851/milemind](https://github.com/Raviteja-1851/milemind)
 
 ---
 
