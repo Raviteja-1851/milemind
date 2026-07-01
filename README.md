@@ -27,9 +27,9 @@ A $1,550 load that drops the driver in Greenville, SC can look great on paper an
 
 ## Live Demo
 
-[▶ Watch MileMind Demo on YouTube](https://youtu.be/8Zvi168cHDA)
+[Watch MileMind Demo on YouTube](https://youtu.be/au8ZAGqfecg)
 
-Repository: [github.com/Raviteja-1851/milemind](https://github.com/Raviteja-1851/milemind)
+Repository: github.com/Raviteja-1851/milemind
 
 ---
 
@@ -78,7 +78,7 @@ Runs after the dispatcher selects a load (graph resume). Records assignment in S
 **LangGraph `StateGraph`** with a shared **`MemorySaver`** checkpointer:
 
 - Each `POST /api/run` builds its **own streaming graph instance**; agent progress flows to the client via **`asyncio.Queue` → SSE**.
-- A **module-level graph** shares the same checkpointer to **resume** the paused pipeline after `POST /api/loads/select/{load_id}` — human-in-the-loop without Deep Agents, pure LangGraph.
+- A **module-level graph** shares the same checkpointer to **resume** the paused pipeline after `POST /api/loads/select/{load_id}` — human-in-the-loop via LangGraph checkpoint resume.
 
 ---
 
